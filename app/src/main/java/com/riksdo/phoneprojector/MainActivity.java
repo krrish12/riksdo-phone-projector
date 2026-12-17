@@ -1,32 +1,14 @@
 package com.riksdo.phoneprojector;
 
-import android.Manifest;
 import android.app.Activity;
-import android.app.Dialog;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
-import android.hardware.camera2.CameraAccessException;
-import android.hardware.camera2.CameraCaptureSession;
-import android.hardware.camera2.CameraDevice;
-import android.hardware.camera2.CaptureRequest;
-import android.hardware.camera2.CameraCharacteristics;
-import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.view.Surface;
-import android.graphics.SurfaceTexture;
-import android.util.Size;
-import android.view.TextureView;
-import android.widget.FrameLayout;
-import android.os.Handler;
-import android.os.HandlerThread;
 import android.view.ViewGroup;
 import android.view.View;
 import android.view.WindowManager;
@@ -44,26 +26,17 @@ import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
 public class MainActivity extends Activity {
- private static final int PICK_VIDEO=10, PICK_SUBTITLE=11, CAMERA_PERMISSION=12;
+ private static final int PICK_VIDEO=10, PICK_SUBTITLE=11;
  private ExoPlayer player;
  private PlayerView playerView;
  private TextView status, hardwareStatus;
  private float brightness=0.65f;
  private int aspectMode=0;
  private Uri currentVideo;
- private CameraManager cameraManager;
- private String flashCameraId;
- private boolean torchOn=false;
- private CameraDevice diagnosticCamera;
- private CameraCaptureSession diagnosticSession;
- private HandlerThread cameraThread;
- private Handler cameraHandler;
- private Dialog cameraTestDialog;
 
  @Override public void onCreate(Bundle state) {
   super.onCreate(state);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-  cameraManager=(CameraManager)getSystemService(CAMERA_SERVICE);
   buildUi();
   player=new ExoPlayer.Builder(this).build();
   playerView.setPlayer(player);
@@ -108,12 +81,10 @@ public class MainActivity extends Activity {
   addRow(root,new String[]{"Open video","Subtitles","Aspect ratio"},new Runnable[]{this::pickVideo,this::pickSubtitle,this::cycleAspect});
   addRow(root,new String[]{"Brightness −","Brightness +","Volume +"},new Runnable[]{()->setBrightness(-0.1f),()->setBrightness(0.1f),this::volumeUp});
   addRow(root,new String[]{"Cinema mode","Play / pause","Stop"},new Runnable[]{this::cinemaMode,this::togglePlayback,this::stopPlayback});
-  addRow(root,new String[]{"Phone torch","Exit cinema","Hardware info"},new Runnable[]{this::toggleTorch,this::showNormalUi,this::updateHardwareStatus});
-  addRow(root,new String[]{"Wall light test","Pattern test"},new Runnable[]{this::showWallLightTest,this::showPatternTest});
-  addRow(root,new String[]{"Camera wall test"},new Runnable[]{this::showCameraWallTest});
+  addRow(root,new String[]{"Exit cinema","Hardware info"},new Runnable[]{this::showNormalUi,this::updateHardwareStatus});
 
   TextView note=new TextView(this);
-  note.setText("Uses your phone screen, speaker, flashlight LED and motion sensors. The flashlight is a torch only; this phone has no lens to project movies onto a wall.");
+  note.setText("RIKSDO Phone Cinema is an offline video player. It plays movies on your phone screen; it does not project images onto a wall.");
   note.setTextColor(0xFF71839B);
   note.setTextSize(10);
   note.setPadding(12,6,12,10);
@@ -133,200 +104,6 @@ public class MainActivity extends Activity {
    row.addView(button,new LinearLayout.LayoutParams(0,-2,1));
   }
   root.addView(row);
- }
-
- private void showWallLightTest() {
-  new android.app.AlertDialog.Builder(this)
-   .setTitle("RIKSDO • Wall light experiment")
-   .setMessage("This experiment checks the phone's built-in light sources only. The display can show test patterns on the phone, and the LED flash can illuminate a diffuse spot on the wall. The LED cannot carry the movie image, and the display has no projection lens. This test will not project a movie onto the wall.\n\nFor a safe test, point the phone torch at a nearby wall from a short distance. Never look directly into the LED.")
-   .setPositiveButton("Turn on torch test", (dialog, which) -> {
-    if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) {
-     requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_PERMISSION);
-    } else {
-     setTorch(true);
-    }
-   })
-   .setNegativeButton("Close", (dialog, which) -> { })
-   .show();
- }
-
- private void showPatternTest() {
-  final Dialog dialog=new Dialog(this);
-  LinearLayout panel=new LinearLayout(this);
-  panel.setOrientation(LinearLayout.VERTICAL);
-  panel.setBackgroundColor(Color.BLACK);
-
-  TextView instructions=new TextView(this);
-  instructions.setText("PATTERN TEST • Screen only\\nTurn the torch OFF. Point the screen toward a nearby wall in a dark room. Move it close to the wall and look for any faint pattern. This is a visibility experiment, not movie projection.");
-  instructions.setTextColor(Color.WHITE);
-  instructions.setTextSize(14);
-  instructions.setPadding(16,12,16,12);
-  panel.addView(instructions,new LinearLayout.LayoutParams(-1,-2));
-
-  PatternView pattern=new PatternView(this);
-  panel.addView(pattern,new LinearLayout.LayoutParams(-1,0,1));
-
-  LinearLayout controls=new LinearLayout(this);
-  controls.setGravity(Gravity.CENTER);
-  Button next=new Button(this);
-  next.setText("Next pattern");
-  next.setOnClickListener(v->pattern.nextPattern());
-  Button close=new Button(this);
-  close.setText("Close");
-  close.setOnClickListener(v->dialog.dismiss());
-  controls.addView(next,new LinearLayout.LayoutParams(0,-2,1));
-  controls.addView(close,new LinearLayout.LayoutParams(0,-2,1));
-  panel.addView(controls,new LinearLayout.LayoutParams(-1,-2));
-
-  dialog.setContentView(panel);
-  if(dialog.getWindow()!=null) dialog.getWindow().setLayout(-1,-1);
-  dialog.setOnDismissListener(d->{
-   WindowManager.LayoutParams p=getWindow().getAttributes();
-   p.screenBrightness=brightness;
-   getWindow().setAttributes(p);
-  });
-  WindowManager.LayoutParams screen=getWindow().getAttributes();
-  screen.screenBrightness=1f;
-  getWindow().setAttributes(screen);
-  dialog.show();
-  if(dialog.getWindow()!=null) dialog.getWindow().setLayout(-1,-1);
- }
-
- private static class PatternView extends View {
-  private final Paint paint=new Paint();
-  private int mode=0;
-  PatternView(Activity activity) { super(activity); setLayerType(View.LAYER_TYPE_SOFTWARE,null); }
-  void nextPattern() { mode=(mode+1)%3; invalidate(); }
-  @Override protected void onDraw(Canvas canvas) {
-   super.onDraw(canvas);
-   int w=getWidth(), h=getHeight();
-   canvas.drawColor(Color.BLACK);
-   if(mode==0) {
-    int cells=8, cw=Math.max(1,w/cells), ch=Math.max(1,h/cells);
-    for(int y=0;y<cells;y++) for(int x=0;x<cells;x++) {
-     paint.setColor(((x+y)%2==0)?Color.WHITE:Color.BLACK);
-     canvas.drawRect(x*cw,y*ch,(x+1)*cw,(y+1)*ch,paint);
-    }
-   } else if(mode==1) {
-    int bars=12, bw=Math.max(1,w/bars);
-    for(int x=0;x<bars;x++) {
-     paint.setColor(x%2==0?Color.WHITE:Color.BLACK);
-     canvas.drawRect(x*bw,0,(x+1)*bw,h,paint);
-    }
-   } else {
-    int bands=8, bh=Math.max(1,h/bands);
-    for(int y=0;y<bands;y++) {
-     int shade=255-(y*255/(bands-1));
-     paint.setColor(Color.rgb(shade,shade,shade));
-     canvas.drawRect(0,y*bh,w,(y+1)*bh,paint);
-    }
-   }
-   paint.setColor(Color.RED);
-   paint.setTextSize(24);
-   canvas.drawText(new String[]{"CHECKERBOARD","VERTICAL BARS","GREYSCALE"}[mode],16,32,paint);
-  }
- }
-
-
- private void showCameraWallTest() {
-  if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) {
-   requestPermissions(new String[]{Manifest.permission.CAMERA},13);
-   return;
-  }
-  final Dialog dialog=new Dialog(this);
-  cameraTestDialog=dialog;
-  FrameLayout frame=new FrameLayout(this);
-  frame.setBackgroundColor(Color.BLACK);
-  PatternView pattern=new PatternView(this);
-  frame.addView(pattern,new FrameLayout.LayoutParams(-1,-1));
-  TextureView preview=new TextureView(this);
-  FrameLayout.LayoutParams previewParams=new FrameLayout.LayoutParams(240,320,Gravity.TOP|Gravity.END);
-  previewParams.setMargins(12,12,12,12);
-  frame.addView(preview,previewParams);
-
-  LinearLayout controls=new LinearLayout(this);
-  controls.setGravity(Gravity.CENTER);
-  controls.setBackgroundColor(0xDD111827);
-  Button next=new Button(this);
-  next.setText("Next pattern");
-  next.setOnClickListener(v->pattern.nextPattern());
-  Button close=new Button(this);
-  close.setText("Close");
-  close.setOnClickListener(v->dialog.dismiss());
-  controls.addView(next,new LinearLayout.LayoutParams(0,-2,1));
-  controls.addView(close,new LinearLayout.LayoutParams(0,-2,1));
-  FrameLayout.LayoutParams controlsParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
-  frame.addView(controls,controlsParams);
-
-  TextView hint=new TextView(this);
-  hint.setText("FRONT CAMERA PREVIEW • Aim screen side toward a nearby wall. Torch OFF. Look at the small preview for any reflected pattern.");
-  hint.setTextColor(Color.WHITE);
-  hint.setTextSize(12);
-  hint.setPadding(12,8,12,8);
-  hint.setBackgroundColor(0xCC111827);
-  FrameLayout.LayoutParams hintParams=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);
-  frame.addView(hint,hintParams);
-
-  preview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
-   @Override public void onSurfaceTextureAvailable(SurfaceTexture surface,int width,int height) {
-    openDiagnosticFrontCamera(preview);
-   }
-   @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface,int width,int height) { }
-   @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) { closeDiagnosticCamera(); return true; }
-   @Override public void onSurfaceTextureUpdated(SurfaceTexture surface) { }
-  });
-  dialog.setContentView(frame);
-  dialog.setOnDismissListener(d->{closeDiagnosticCamera();cameraTestDialog=null;});
-  dialog.show();
-  if(dialog.getWindow()!=null) dialog.getWindow().setLayout(-1,-1);
- }
-
- private void openDiagnosticFrontCamera(TextureView preview) {
-  try {
-   String selected=null;
-   for(String id:cameraManager.getCameraIdList()) {
-    CameraCharacteristics c=cameraManager.getCameraCharacteristics(id);
-    Integer facing=c.get(CameraCharacteristics.LENS_FACING);
-    if(facing!=null&&facing==CameraCharacteristics.LENS_FACING_FRONT) { selected=id; break; }
-   }
-   if(selected==null) { toast("Front camera not found"); return; }
-   cameraThread=new HandlerThread("RIKSDOCameraTest");
-   cameraThread.start();
-   cameraHandler=new Handler(cameraThread.getLooper());
-   final String cameraId=selected;
-   cameraManager.openCamera(cameraId,new CameraDevice.StateCallback() {
-    @Override public void onOpened(CameraDevice camera) {
-     diagnosticCamera=camera;
-     try {
-      SurfaceTexture texture=preview.getSurfaceTexture();
-      if(texture==null) return;
-      texture.setDefaultBufferSize(640,480);
-      Surface surface=new Surface(texture);
-      CaptureRequest.Builder request=camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-      request.addTarget(surface);
-      request.set(CaptureRequest.CONTROL_MODE,CaptureRequest.CONTROL_MODE_AUTO);
-      camera.createCaptureSession(java.util.Collections.singletonList(surface),new CameraCaptureSession.StateCallback() {
-       @Override public void onConfigured(CameraCaptureSession session) {
-        diagnosticSession=session;
-        try { session.setRepeatingRequest(request.build(),null,cameraHandler); }
-        catch(CameraAccessException e) { toast("Camera preview failed: "+e.getMessage()); }
-       }
-       @Override public void onConfigureFailed(CameraCaptureSession session) { toast("Camera preview configuration failed"); }
-      },cameraHandler);
-     } catch(CameraAccessException e) { toast("Could not start camera preview: "+e.getMessage()); }
-    }
-    @Override public void onDisconnected(CameraDevice camera) { camera.close(); diagnosticCamera=null; }
-    @Override public void onError(CameraDevice camera,int error) { camera.close(); diagnosticCamera=null; toast("Camera error: "+error); }
-   },cameraHandler);
-  } catch(CameraAccessException|SecurityException e) {
-   toast("Camera test unavailable: "+e.getMessage());
-  }
- }
-
- private void closeDiagnosticCamera() {
-  try { if(diagnosticSession!=null) { diagnosticSession.close(); diagnosticSession=null; } } catch(Exception ignored) { }
-  try { if(diagnosticCamera!=null) { diagnosticCamera.close(); diagnosticCamera=null; } } catch(Exception ignored) { }
-  if(cameraThread!=null) { cameraThread.quitSafely(); cameraThread=null; cameraHandler=null; }
  }
 
  private void pickVideo() {
@@ -409,42 +186,6 @@ public class MainActivity extends Activity {
   status.setText("Playback stopped");
  }
 
- private void toggleTorch() {
-  if(torchOn) { setTorch(false); return; }
-  if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) {
-   requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_PERMISSION);
-   return;
-  }
-  setTorch(true);
- }
-
- private void setTorch(boolean enabled) {
-  try {
-   if(flashCameraId==null) {
-    for(String id:cameraManager.getCameraIdList()) {
-     CameraCharacteristics c=cameraManager.getCameraCharacteristics(id);
-     Boolean available=c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
-     if(Boolean.TRUE.equals(available)) { flashCameraId=id; break; }
-    }
-   }
-   if(flashCameraId==null) { toast("No flashlight LED detected"); return; }
-   cameraManager.setTorchMode(flashCameraId,enabled);
-   torchOn=enabled;
-   toast(enabled?"Phone torch ON":"Phone torch OFF");
-  } catch(CameraAccessException|SecurityException e) {
-   torchOn=false;
-   toast("Could not control flashlight: "+e.getMessage());
-  }
- }
-
- @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults) {
-  super.onRequestPermissionsResult(requestCode,permissions,grantResults);
-  if(requestCode==13&&grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED) showCameraWallTest();
-  else if(requestCode==13) toast("Camera permission is needed for the wall diagnostic");
-  else if(requestCode==CAMERA_PERMISSION&&grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED) setTorch(true);
-  else if(requestCode==CAMERA_PERMISSION) toast("Camera permission is needed to control the flashlight");
- }
-
  private void updateHardwareStatus() {
   SensorManager sensors=(SensorManager)getSystemService(SENSOR_SERVICE);
   boolean gyro=sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE)!=null;
@@ -456,9 +197,6 @@ public class MainActivity extends Activity {
  private void toast(String message) { Toast.makeText(this,message,Toast.LENGTH_SHORT).show(); }
 
  @Override protected void onPause() {
-  if(torchOn)setTorch(false);
-  if(cameraTestDialog!=null) cameraTestDialog.dismiss();
-  closeDiagnosticCamera();
   super.onPause();
  }
 
