@@ -11,12 +11,22 @@ import android.content.pm.PackageManager;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
 import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.Surface;
+import android.graphics.SurfaceTexture;
+import android.util.Size;
+import android.view.TextureView;
+import android.widget.FrameLayout;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.view.ViewGroup;
 import android.view.View;
 import android.view.WindowManager;
@@ -44,6 +54,11 @@ public class MainActivity extends Activity {
  private CameraManager cameraManager;
  private String flashCameraId;
  private boolean torchOn=false;
+ private CameraDevice diagnosticCamera;
+ private CameraCaptureSession diagnosticSession;
+ private HandlerThread cameraThread;
+ private Handler cameraHandler;
+ private Dialog cameraTestDialog;
 
  @Override public void onCreate(Bundle state) {
   super.onCreate(state);
@@ -95,6 +110,7 @@ public class MainActivity extends Activity {
   addRow(root,new String[]{"Cinema mode","Play / pause","Stop"},new Runnable[]{this::cinemaMode,this::togglePlayback,this::stopPlayback});
   addRow(root,new String[]{"Phone torch","Exit cinema","Hardware info"},new Runnable[]{this::toggleTorch,this::showNormalUi,this::updateHardwareStatus});
   addRow(root,new String[]{"Wall light test","Pattern test"},new Runnable[]{this::showWallLightTest,this::showPatternTest});
+  addRow(root,new String[]{"Camera wall test"},new Runnable[]{this::showCameraWallTest});
 
   TextView note=new TextView(this);
   note.setText("Uses your phone screen, speaker, flashlight LED and motion sensors. The flashlight is a torch only; this phone has no lens to project movies onto a wall.");
@@ -209,6 +225,108 @@ public class MainActivity extends Activity {
    paint.setTextSize(24);
    canvas.drawText(new String[]{"CHECKERBOARD","VERTICAL BARS","GREYSCALE"}[mode],16,32,paint);
   }
+ }
+
+
+ private void showCameraWallTest() {
+  if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) {
+   requestPermissions(new String[]{Manifest.permission.CAMERA},13);
+   return;
+  }
+  final Dialog dialog=new Dialog(this);
+  cameraTestDialog=dialog;
+  FrameLayout frame=new FrameLayout(this);
+  frame.setBackgroundColor(Color.BLACK);
+  PatternView pattern=new PatternView(this);
+  frame.addView(pattern,new FrameLayout.LayoutParams(-1,-1));
+  TextureView preview=new TextureView(this);
+  FrameLayout.LayoutParams previewParams=new FrameLayout.LayoutParams(240,320,Gravity.TOP|Gravity.END);
+  previewParams.setMargins(12,12,12,12);
+  frame.addView(preview,previewParams);
+
+  LinearLayout controls=new LinearLayout(this);
+  controls.setGravity(Gravity.CENTER);
+  controls.setBackgroundColor(0xDD111827);
+  Button next=new Button(this);
+  next.setText("Next pattern");
+  next.setOnClickListener(v->pattern.nextPattern());
+  Button close=new Button(this);
+  close.setText("Close");
+  close.setOnClickListener(v->dialog.dismiss());
+  controls.addView(next,new LinearLayout.LayoutParams(0,-2,1));
+  controls.addView(close,new LinearLayout.LayoutParams(0,-2,1));
+  FrameLayout.LayoutParams controlsParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+  frame.addView(controls,controlsParams);
+
+  TextView hint=new TextView(this);
+  hint.setText("FRONT CAMERA PREVIEW • Aim screen side toward a nearby wall. Torch OFF. Look at the small preview for any reflected pattern.");
+  hint.setTextColor(Color.WHITE);
+  hint.setTextSize(12);
+  hint.setPadding(12,8,12,8);
+  hint.setBackgroundColor(0xCC111827);
+  FrameLayout.LayoutParams hintParams=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);
+  frame.addView(hint,hintParams);
+
+  preview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+   @Override public void onSurfaceTextureAvailable(SurfaceTexture surface,int width,int height) {
+    openDiagnosticFrontCamera(preview);
+   }
+   @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface,int width,int height) { }
+   @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) { closeDiagnosticCamera(); return true; }
+   @Override public void onSurfaceTextureUpdated(SurfaceTexture surface) { }
+  });
+  dialog.setContentView(frame);
+  dialog.setOnDismissListener(d->{closeDiagnosticCamera();cameraTestDialog=null;});
+  dialog.show();
+  if(dialog.getWindow()!=null) dialog.getWindow().setLayout(-1,-1);
+ }
+
+ private void openDiagnosticFrontCamera(TextureView preview) {
+  try {
+   String selected=null;
+   for(String id:cameraManager.getCameraIdList()) {
+    CameraCharacteristics c=cameraManager.getCameraCharacteristics(id);
+    Integer facing=c.get(CameraCharacteristics.LENS_FACING);
+    if(facing!=null&&facing==CameraCharacteristics.LENS_FACING_FRONT) { selected=id; break; }
+   }
+   if(selected==null) { toast("Front camera not found"); return; }
+   cameraThread=new HandlerThread("RIKSDOCameraTest");
+   cameraThread.start();
+   cameraHandler=new Handler(cameraThread.getLooper());
+   final String cameraId=selected;
+   cameraManager.openCamera(cameraId,new CameraDevice.StateCallback() {
+    @Override public void onOpened(CameraDevice camera) {
+     diagnosticCamera=camera;
+     try {
+      SurfaceTexture texture=preview.getSurfaceTexture();
+      if(texture==null) return;
+      texture.setDefaultBufferSize(640,480);
+      Surface surface=new Surface(texture);
+      CaptureRequest.Builder request=camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+      request.addTarget(surface);
+      request.set(CaptureRequest.CONTROL_MODE,CaptureRequest.CONTROL_MODE_AUTO);
+      camera.createCaptureSession(java.util.Collections.singletonList(surface),new CameraCaptureSession.StateCallback() {
+       @Override public void onConfigured(CameraCaptureSession session) {
+        diagnosticSession=session;
+        try { session.setRepeatingRequest(request.build(),null,cameraHandler); }
+        catch(CameraAccessException e) { toast("Camera preview failed: "+e.getMessage()); }
+       }
+       @Override public void onConfigureFailed(CameraCaptureSession session) { toast("Camera preview configuration failed"); }
+      },cameraHandler);
+     } catch(CameraAccessException e) { toast("Could not start camera preview: "+e.getMessage()); }
+    }
+    @Override public void onDisconnected(CameraDevice camera) { camera.close(); diagnosticCamera=null; }
+    @Override public void onError(CameraDevice camera,int error) { camera.close(); diagnosticCamera=null; toast("Camera error: "+error); }
+   },cameraHandler);
+  } catch(CameraAccessException|SecurityException e) {
+   toast("Camera test unavailable: "+e.getMessage());
+  }
+ }
+
+ private void closeDiagnosticCamera() {
+  try { if(diagnosticSession!=null) { diagnosticSession.close(); diagnosticSession=null; } } catch(Exception ignored) { }
+  try { if(diagnosticCamera!=null) { diagnosticCamera.close(); diagnosticCamera=null; } } catch(Exception ignored) { }
+  if(cameraThread!=null) { cameraThread.quitSafely(); cameraThread=null; cameraHandler=null; }
  }
 
  private void pickVideo() {
@@ -337,6 +455,7 @@ public class MainActivity extends Activity {
 
  @Override protected void onPause() {
   if(torchOn)setTorch(false);
+  closeDiagnosticCamera();
   super.onPause();
  }
 
