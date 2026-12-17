@@ -2,6 +2,10 @@ package com.riksdo.phoneprojector;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Dialog;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.hardware.Sensor;
@@ -13,6 +17,7 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.ViewGroup;
 import android.view.View;
 import android.view.WindowManager;
 import android.content.pm.ActivityInfo;
@@ -89,7 +94,7 @@ public class MainActivity extends Activity {
   addRow(root,new String[]{"Brightness −","Brightness +","Volume +"},new Runnable[]{()->setBrightness(-0.1f),()->setBrightness(0.1f),this::volumeUp});
   addRow(root,new String[]{"Cinema mode","Play / pause","Stop"},new Runnable[]{this::cinemaMode,this::togglePlayback,this::stopPlayback});
   addRow(root,new String[]{"Phone torch","Exit cinema","Hardware info"},new Runnable[]{this::toggleTorch,this::showNormalUi,this::updateHardwareStatus});
-  addRow(root,new String[]{"Wall light test"},new Runnable[]{this::showWallLightTest});
+  addRow(root,new String[]{"Wall light test","Pattern test"},new Runnable[]{this::showWallLightTest,this::showPatternTest});
 
   TextView note=new TextView(this);
   note.setText("Uses your phone screen, speaker, flashlight LED and motion sensors. The flashlight is a torch only; this phone has no lens to project movies onto a wall.");
@@ -127,6 +132,83 @@ public class MainActivity extends Activity {
    })
    .setNegativeButton("Close", (dialog, which) -> { })
    .show();
+ }
+
+ private void showPatternTest() {
+  final Dialog dialog=new Dialog(this);
+  LinearLayout panel=new LinearLayout(this);
+  panel.setOrientation(LinearLayout.VERTICAL);
+  panel.setBackgroundColor(Color.BLACK);
+
+  TextView instructions=new TextView(this);
+  instructions.setText("PATTERN TEST • Screen only\\nTurn the torch OFF. Point the screen toward a nearby wall in a dark room. Move it close to the wall and look for any faint pattern. This is a visibility experiment, not movie projection.");
+  instructions.setTextColor(Color.WHITE);
+  instructions.setTextSize(14);
+  instructions.setPadding(16,12,16,12);
+  panel.addView(instructions,new LinearLayout.LayoutParams(-1,-2));
+
+  PatternView pattern=new PatternView(this);
+  panel.addView(pattern,new LinearLayout.LayoutParams(-1,0,1));
+
+  LinearLayout controls=new LinearLayout(this);
+  controls.setGravity(Gravity.CENTER);
+  Button next=new Button(this);
+  next.setText("Next pattern");
+  next.setOnClickListener(v->pattern.nextPattern());
+  Button close=new Button(this);
+  close.setText("Close");
+  close.setOnClickListener(v->dialog.dismiss());
+  controls.addView(next,new LinearLayout.LayoutParams(0,-2,1));
+  controls.addView(close,new LinearLayout.LayoutParams(0,-2,1));
+  panel.addView(controls,new LinearLayout.LayoutParams(-1,-2));
+
+  dialog.setContentView(panel);
+  if(dialog.getWindow()!=null) dialog.getWindow().setLayout(-1,-1);
+  dialog.setOnDismissListener(d->{
+   WindowManager.LayoutParams p=getWindow().getAttributes();
+   p.screenBrightness=brightness;
+   getWindow().setAttributes(p);
+  });
+  WindowManager.LayoutParams screen=getWindow().getAttributes();
+  screen.screenBrightness=1f;
+  getWindow().setAttributes(screen);
+  dialog.show();
+  if(dialog.getWindow()!=null) dialog.getWindow().setLayout(-1,-1);
+ }
+
+ private static class PatternView extends View {
+  private final Paint paint=new Paint();
+  private int mode=0;
+  PatternView(Activity activity) { super(activity); setLayerType(View.LAYER_TYPE_SOFTWARE,null); }
+  void nextPattern() { mode=(mode+1)%3; invalidate(); }
+  @Override protected void onDraw(Canvas canvas) {
+   super.onDraw(canvas);
+   int w=getWidth(), h=getHeight();
+   canvas.drawColor(Color.BLACK);
+   if(mode==0) {
+    int cells=8, cw=Math.max(1,w/cells), ch=Math.max(1,h/cells);
+    for(int y=0;y<cells;y++) for(int x=0;x<cells;x++) {
+     paint.setColor(((x+y)%2==0)?Color.WHITE:Color.BLACK);
+     canvas.drawRect(x*cw,y*ch,(x+1)*cw,(y+1)*ch,paint);
+    }
+   } else if(mode==1) {
+    int bars=12, bw=Math.max(1,w/bars);
+    for(int x=0;x<bars;x++) {
+     paint.setColor(x%2==0?Color.WHITE:Color.BLACK);
+     canvas.drawRect(x*bw,0,(x+1)*bw,h,paint);
+    }
+   } else {
+    int bands=8, bh=Math.max(1,h/bands);
+    for(int y=0;y<bands;y++) {
+     int shade=255-(y*255/(bands-1));
+     paint.setColor(Color.rgb(shade,shade,shade));
+     canvas.drawRect(0,y*bh,w,(y+1)*bh,paint);
+    }
+   }
+   paint.setColor(Color.RED);
+   paint.setTextSize(24);
+   canvas.drawText(new String[]{"CHECKERBOARD","VERTICAL BARS","GREYSCALE"}[mode],16,32,paint);
+  }
  }
 
  private void pickVideo() {
