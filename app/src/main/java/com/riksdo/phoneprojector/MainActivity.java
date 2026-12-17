@@ -3,7 +3,6 @@ package com.riksdo.phoneprojector;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -60,7 +59,6 @@ public class MainActivity extends Activity {
  private HandlerThread cameraThread;
  private Handler cameraHandler;
  private Dialog cameraTestDialog;
- private float wallBaselineContrast=-1f;
 
  @Override public void onCreate(Bundle state) {
   super.onCreate(state);
@@ -173,37 +171,10 @@ public class MainActivity extends Activity {
   Button next=new Button(this);
   next.setText("Next pattern");
   next.setOnClickListener(v->pattern.nextPattern());
-  Button baseline=new Button(this);
-  baseline.setText("Black baseline");
-  baseline.setOnClickListener(v->{
-   pattern.setMode(3);
-   new Handler(getMainLooper()).postDelayed(()->{
-    float value=readCameraContrast(preview);
-    if(value<0) { hint.setText("Camera frame unavailable. Keep the preview running and try again."); return; }
-    wallBaselineContrast=value;
-    hint.setText("Baseline recorded. Now tap Next pattern until CHECKERBOARD appears, wait a moment, then tap Measure wall.");
-   },700);
-  });
-  Button measure=new Button(this);
-  measure.setText("Measure wall");
-  measure.setOnClickListener(v->{
-   if(wallBaselineContrast<0) { hint.setText("First tap Black baseline with the phone aimed at a plain, nearby wall."); return; }
-   new Handler(getMainLooper()).postDelayed(()->{
-    float value=readCameraContrast(preview);
-    if(value<0) { hint.setText("Camera frame unavailable. Try again."); return; }
-    float change=value-wallBaselineContrast;
-    hint.setText("Wall contrast baseline: "+String.format(java.util.Locale.US,"%.1f",wallBaselineContrast)
-     +" • pattern: "+String.format(java.util.Locale.US,"%.1f",value)
-     +" • change: "+String.format(java.util.Locale.US,"%+.1f",change)
-     +(change>5?" — measurable variation detected; repeat to confirm.":" — no clear pattern contrast detected."));
-   },700);
-  });
   Button close=new Button(this);
   close.setText("Close");
   close.setOnClickListener(v->dialog.dismiss());
   controls.addView(next,new LinearLayout.LayoutParams(0,-2,1));
-  controls.addView(baseline,new LinearLayout.LayoutParams(0,-2,1));
-  controls.addView(measure,new LinearLayout.LayoutParams(0,-2,1));
   controls.addView(close,new LinearLayout.LayoutParams(0,-2,1));
   panel.addView(controls,new LinearLayout.LayoutParams(-1,-2));
 
@@ -226,7 +197,6 @@ public class MainActivity extends Activity {
   private int mode=0;
   PatternView(Activity activity) { super(activity); setLayerType(View.LAYER_TYPE_SOFTWARE,null); }
   void nextPattern() { mode=(mode+1)%3; invalidate(); }
-  void setMode(int next) { mode=next; invalidate(); }
   @Override protected void onDraw(Canvas canvas) {
    super.onDraw(canvas);
    int w=getWidth(), h=getHeight();
@@ -243,7 +213,7 @@ public class MainActivity extends Activity {
      paint.setColor(x%2==0?Color.WHITE:Color.BLACK);
      canvas.drawRect(x*bw,0,(x+1)*bw,h,paint);
     }
-   } else if(mode==2) {
+   } else {
     int bands=8, bh=Math.max(1,h/bands);
     for(int y=0;y<bands;y++) {
      int shade=255-(y*255/(bands-1));
@@ -251,11 +221,9 @@ public class MainActivity extends Activity {
      canvas.drawRect(0,y*bh,w,(y+1)*bh,paint);
     }
    }
-   if(mode!=3) {
-    paint.setColor(Color.RED);
-    paint.setTextSize(24);
-    canvas.drawText(new String[]{"CHECKERBOARD","VERTICAL BARS","GREYSCALE"}[mode],16,32,paint);
-   }
+   paint.setColor(Color.RED);
+   paint.setTextSize(24);
+   canvas.drawText(new String[]{"CHECKERBOARD","VERTICAL BARS","GREYSCALE"}[mode],16,32,paint);
   }
  }
 
@@ -311,25 +279,6 @@ public class MainActivity extends Activity {
   dialog.setOnDismissListener(d->{closeDiagnosticCamera();cameraTestDialog=null;});
   dialog.show();
   if(dialog.getWindow()!=null) dialog.getWindow().setLayout(-1,-1);
- }
-
- private float readCameraContrast(TextureView preview) {
-  try {
-   Bitmap bitmap=preview.getBitmap(320,240);
-   if(bitmap==null) return -1f;
-   int w=bitmap.getWidth(), h=bitmap.getHeight();
-   double sum=0, sumSq=0;
-   int count=0;
-   for(int y=h/8;y<h*7/8;y+=4) for(int x=w/8;x<w*7/8;x+=4) {
-    int pixel=bitmap.getPixel(x,y);
-    double luma=0.2126*Color.red(pixel)+0.7152*Color.green(pixel)+0.0722*Color.blue(pixel);
-    sum+=luma; sumSq+=luma*luma; count++;
-   }
-   bitmap.recycle();
-   if(count==0) return -1f;
-   double mean=sum/count;
-   return (float)Math.sqrt(Math.max(0,sumSq/count-mean*mean));
-  } catch(Exception e) { return -1f; }
  }
 
  private void openDiagnosticFrontCamera(TextureView preview) {
