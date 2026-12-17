@@ -89,6 +89,7 @@ public class MainActivity extends Activity {
   addRow(root,new String[]{"Brightness −","Brightness +","Volume +"},new Runnable[]{()->setBrightness(-0.1f),()->setBrightness(0.1f),this::volumeUp});
   addRow(root,new String[]{"Cinema mode","Play / pause","Stop"},new Runnable[]{this::cinemaMode,this::togglePlayback,this::stopPlayback});
   addRow(root,new String[]{"Phone torch","Exit cinema","Hardware info"},new Runnable[]{this::toggleTorch,this::showNormalUi,this::updateHardwareStatus});
+  addRow(root,new String[]{"Wall light test"},new Runnable[]{this::showWallLightTest});
 
   TextView note=new TextView(this);
   note.setText("Uses your phone screen, speaker, flashlight LED and motion sensors. The flashlight is a torch only; this phone has no lens to project movies onto a wall.");
@@ -111,6 +112,21 @@ public class MainActivity extends Activity {
    row.addView(button,new LinearLayout.LayoutParams(0,-2,1));
   }
   root.addView(row);
+ }
+
+ private void showWallLightTest() {
+  new android.app.AlertDialog.Builder(this)
+   .setTitle("RIKSDO • Wall light experiment")
+   .setMessage("This experiment checks the phone's built-in light sources only. The display can show test patterns on the phone, and the LED flash can illuminate a diffuse spot on the wall. The LED cannot carry the movie image, and the display has no projection lens. This test will not project a movie onto the wall.\n\nFor a safe test, point the phone torch at a nearby wall from a short distance. Never look directly into the LED.")
+   .setPositiveButton("Turn on torch test", (dialog, which) -> {
+    if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) {
+     requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_PERMISSION);
+    } else {
+     setTorch(true);
+    }
+   })
+   .setNegativeButton("Close", (dialog, which) -> { })
+   .show();
  }
 
  private void pickVideo() {
