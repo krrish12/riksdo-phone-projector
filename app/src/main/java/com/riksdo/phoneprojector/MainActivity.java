@@ -243,7 +243,7 @@ public class MainActivity extends Activity {
      paint.setColor(x%2==0?Color.WHITE:Color.BLACK);
      canvas.drawRect(x*bw,0,(x+1)*bw,h,paint);
     }
-   } else {
+   } else if(mode==2) {
     int bands=8, bh=Math.max(1,h/bands);
     for(int y=0;y<bands;y++) {
      int shade=255-(y*255/(bands-1));
