@@ -439,7 +439,9 @@ public class MainActivity extends Activity {
 
  @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults) {
   super.onRequestPermissionsResult(requestCode,permissions,grantResults);
-  if(requestCode==CAMERA_PERMISSION&&grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED) setTorch(true);
+  if(requestCode==13&&grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED) showCameraWallTest();
+  else if(requestCode==13) toast("Camera permission is needed for the wall diagnostic");
+  else if(requestCode==CAMERA_PERMISSION&&grantResults.length>0&&grantResults[0]==PackageManager.PERMISSION_GRANTED) setTorch(true);
   else if(requestCode==CAMERA_PERMISSION) toast("Camera permission is needed to control the flashlight");
  }
 
@@ -455,6 +457,7 @@ public class MainActivity extends Activity {
 
  @Override protected void onPause() {
   if(torchOn)setTorch(false);
+  if(cameraTestDialog!=null) cameraTestDialog.dismiss();
   closeDiagnosticCamera();
   super.onPause();
  }
